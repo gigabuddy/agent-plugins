@@ -39,12 +39,14 @@
 #               they are never trusted by category);
 #     other   — everyone else.
 #   and, for a trusted sibling, `senderTurn`: how the SIBLING's own turn
-#   started, read by the bridge from the sibling's session dir on this disk
-#   (never asserted by the sender) — `attended` (the sponsor is driving it),
+#   started, as Gigabuddy stamped it on the message from the sibling's own
+#   agent process (never asserted by the model; the bridge reads the sibling's
+#   session dir on this disk only for a message with no stamp) — `attended`
+#   (the sponsor is driving it),
 #   `rooted` (it was itself woken, but by the sponsor or by a sibling that was
 #   attended or rooted — the chain starts with the sponsor), `locked` (woken
-#   by anyone else, so its request is relayed), `unknown` (its state is not
-#   here: another host or repo). A sibling's identity is not the risk — on
+#   by anyone else, so its request is relayed), `unknown` (no stamp, and its
+#   state is not here). A sibling's identity is not the risk — on
 #   this host it already shares the user's account and files. Relay is: a
 #   stranger wakes the sibling, the sibling chats to us.
 #   - Gigabuddy chat, read and presence verbs (reply, raise, log, answer,

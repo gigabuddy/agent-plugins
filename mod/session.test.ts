@@ -164,3 +164,126 @@ test('a tool prompt is left to Claude Code — the mod decides nothing', async (
   expect(verdict.decision).toBe('ask');
   expect(relayed).toEqual([]);
 });
+
+// ── Approvals: only a session Gigabuddy started sends its prompts to the sponsor ──
+
+/** The agent's answer to "where do I wait": a started session's says its prompts are the sponsor's. */
+function located(on: On, decidesPrompts: boolean) {
+  on('mcp.call', { tool: 'session_commands_socket' }, () =>
+    result({ socketPath: '/tmp/gb-mod-x/commands.sock', token: 't0k', decidesPrompts }),
+  );
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '{"commands":[]}' } }));
+}
+
+test('in a session Gigabuddy started, an ask goes to the sponsor and their answer decides', async ($, on) => {
+  const calls: string[] = [];
+  bottom(on);
+  located(on, true);
+  on('tool.check', () => ({ decision: 'ask' as const }));
+  on('mcp.call', { tool: 'permission_check' }, ($, e) => {
+    calls.push(`check ${String((e.args as Record<string, unknown>)['tool_name'])}`);
+    return result({ requestId: 'mod_1', status: 'pending' });
+  });
+  let answer = 'allow';
+  on('mcp.call', { tool: 'permission_wait' }, () => {
+    calls.push('wait');
+    // The first bounded wait runs out; the mod asks again and the sponsor has answered.
+    return result({ behavior: calls.filter((c) => c === 'wait').length === 1 ? 'pending' : answer });
+  });
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true });
+  // No clock tick: the prompt arrives before the inbound loop has heard from the agent.
+  const verdict = await $.tool.check({ tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' });
+  expect(verdict.decision).toBe('allow');
+  expect(calls).toEqual(['check Bash', 'wait', 'wait']);
+
+  answer = 'deny';
+  expect((await $.tool.check({ tool: 'Bash', input: { command: 'rm x' }, tool_use_id: 'toolu_2' })).decision).toBe(
+    'deny',
+  );
+});
+
+test('a standing approval allows at once, and a withdrawn request leaves the prompt as it was', async ($, on) => {
+  let status = 'allow';
+  let waits = 0;
+  bottom(on);
+  located(on, true);
+  on('tool.check', () => ({ decision: 'ask' as const }));
+  on('mcp.call', { tool: 'permission_check' }, () => result({ requestId: 'mod_1', status }));
+  on('mcp.call', { tool: 'permission_wait' }, () => {
+    waits += 1;
+    return result({ behavior: 'settled' });
+  });
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true });
+  expect((await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'toolu_1' })).decision).toBe('allow');
+  expect(waits).toBe(0);
+  status = 'pending';
+  expect((await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'toolu_2' })).decision).toBe('ask');
+  status = 'none';
+  expect((await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'toolu_3' })).decision).toBe('ask');
+  expect(waits).toBe(1);
+});
+
+test('a session a person runs keeps Claude Code’s own prompt: nothing is sent to Gigabuddy', async ($, on) => {
+  let checks = 0;
+  const clock = bottom(on);
+  located(on, false);
+  on('mcp.call', { tool: 'permission_check' }, () => {
+    checks += 1;
+    return result({ requestId: 'mod_1', status: 'pending' });
+  });
+  on('tool.check', () => ({ decision: 'ask' as const }));
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true });
+  await clock.advance(100);
+  expect((await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'toolu_1' })).decision).toBe('ask');
+  expect(checks).toBe(0);
+});
+
+test('a verdict that is not an ask passes through untouched, started or not', async ($, on) => {
+  let checks = 0;
+  bottom(on);
+  located(on, true);
+  on('mcp.call', { tool: 'permission_check' }, () => {
+    checks += 1;
+    return result({ requestId: 'mod_1', status: 'pending' });
+  });
+  on('tool.check', () => ({ decision: 'allow' as const }));
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true });
+  expect((await $.tool.check({ tool: 'Read', input: { file_path: 'a' }, tool_use_id: 'toolu_1' })).decision).toBe(
+    'allow',
+  );
+  expect(checks).toBe(0);
+});
+
+test('in auto mode the sponsor is asked only about what the classifier leaves open', async ($, on) => {
+  const stages: string[] = [];
+  bottom(on);
+  located(on, true);
+  on('tool.check', () => ({ decision: 'ask' as const }));
+  // The classifier allows the first call and gives no verdict on the second.
+  let judged = 0;
+  on('tool.judge', () => ({ decision: (judged++ === 0 ? 'allow' : 'ask') as 'allow' | 'ask' }));
+  on('mcp.call', { tool: 'permission_check' }, ($, e) => {
+    const stage = String((e.args as Record<string, unknown>)['stage']);
+    stages.push(stage);
+    // The agent reads the session's mode: at `check` in auto mode it says the mode decides.
+    return result(
+      stage === 'check' ? { status: 'none', modeDecides: true } : { requestId: 'mod_1', status: 'pending' },
+    );
+  });
+  on('mcp.call', { tool: 'permission_wait' }, () => result({ behavior: 'allow' }));
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true });
+
+  // Rules say ask; the mod asks the agent once, learns the mode decides, and leaves it.
+  expect((await $.tool.check({ tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' })).decision).toBe('ask');
+  expect((await $.tool.check({ tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_2' })).decision).toBe('ask');
+  expect(stages).toEqual(['check']);
+
+  // The classifier's own verdict is never relayed; its silence is.
+  expect((await $.tool.judge({ tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' })).decision).toBe(
+    'allow',
+  );
+  expect((await $.tool.judge({ tool: 'Bash', input: { command: 'x' }, tool_use_id: 'toolu_2' })).decision).toBe(
+    'allow',
+  );
+  expect(stages).toEqual(['check', 'judge']);
+});

@@ -257,6 +257,7 @@ CONTEXT=$(printf '%s' "$INBOX_JSON" | jq -r --arg placeName "$PLACE_NAME" --arg 
         elif .type == "peer_changed" then "  △ \(.peer): \(.detail)"
         elif .type == "conflict" then "  ⚠ \(.peer) also editing \(.files | join(", "))"
         elif .type == "page_updated" then "  📄 \(.detail) updated by \(.peer)"
+        elif .type == "read_changed" then "  🔄 \(.detail // "")"
         elif .type == "attachment" then "  📎 \(.peer) attached \(.detail) to your activity"
         elif .type == "mention" then "  💬 \(.peer) mentioned you: \(.detail)" + (if .threadId then " [reply in thread \(.threadId)]" else "" end)
         elif .type == "thread_reply" then "  💬 \(.peer) replied in a thread you follow: \(.detail // "")" + (if .threadId then " [thread \(.threadId)]" else "" end)

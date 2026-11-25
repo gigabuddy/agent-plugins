@@ -1,6 +1,6 @@
 ---
 name: pickup
-description: Pick up a unit of work from the Gigabuddy queue — a handover (in-flight work someone paused) OR a raised issue/idea — and orient a fresh session from it. Auto-loads the linked pages/files (or the code-area), claims it, and (if a handover's origin is still in office hours) asks it clarifying questions live before it disconnects. Use when the user says /pickup <id> or /pickup <search terms>, asks to pick up / continue / take over work, or points you at a handover page id or a work_object id. Pairs with /handover and /idea + /issue.
+description: Pick up a unit of work from the Gigabuddy queue — a handover (in-flight work someone paused) OR a raised work item (a task, issue, idea or one of the room's own types) — and orient a fresh session from it. Auto-loads the linked pages/files (or the code-area), claims it, and (if a handover's origin is still in office hours) asks it clarifying questions live before it disconnects. Use when the user says /pickup <id> or /pickup <search terms>, asks to pick up / continue / take over work, or points you at a handover page id, a work item id (task:... / issue:... / idea:...), or a session id (activity:...) to join. Pairs with /handover and /idea + /issue.
 argument-hint: '[handover-id | search terms]'
 ---
 

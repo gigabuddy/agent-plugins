@@ -182,40 +182,51 @@ CONTEXT=""
   if [ -f "$INBOX" ]; then
     INBOX_JSON=$(cat "$INBOX" 2>/dev/null || echo '{}')
     SEQ=$(printf '%s' "$INBOX_JSON" | jq -r '.seq // 0' 2>/dev/null || echo 0)
-    EVENT_COUNT=$(printf '%s' "$INBOX_JSON" | jq '.events | length' 2>/dev/null || echo 0)
 
+    # New = an event stamped after the newest one already injected. Not a
+    # count: the inbox keeps the last 50 events and a page update REPLACES its
+    # older row, so once the ring was full (or after a replacement) the count
+    # stopped growing and nothing new was ever injected mid-turn.
     HS="$SDIR/hook-state.json"
     LAST_SEQ=0
-    LAST_COUNT=0
+    LAST_TS=""
+    HAD_STATE=0
     if [ -f "$HS" ]; then
+      HAD_STATE=1
       LAST_SEQ=$(jq -r '.lastSeenSeq // 0' "$HS" 2>/dev/null || echo 0)
-      LAST_COUNT=$(jq -r '.lastEventCount // 0' "$HS" 2>/dev/null || echo 0)
+      LAST_TS=$(jq -r '.lastEventTs // ""' "$HS" 2>/dev/null || echo "")
     fi
+    NEWEST_TS=$(printf '%s' "$INBOX_JSON" | jq -r '[.events[]?.ts // empty] | max // ""' 2>/dev/null || echo "")
 
     # Only do work if the server's presence version advanced.
     if [ "$SEQ" != "$LAST_SEQ" ]; then
-      if [ "$EVENT_COUNT" -gt "$LAST_COUNT" ] 2>/dev/null; then
-        EVENTS=$(printf '%s' "$INBOX_JSON" | jq -r --argjson skip "$LAST_COUNT" '
-          .events[$skip:] | .[] |
-          if .type == "peer_joined" then "→ \(.peer) joined"
-          elif .type == "peer_left" then "← \(.peer) left"
-          elif .type == "peer_changed" then "△ \(.peer): \(.detail)"
-          elif .type == "conflict" then "⚠ CONFLICT: \(.peer) also editing \(.files | join(", "))"
-          elif .type == "page_updated" then "📄 \(.detail) updated by \(.peer)"
-          elif .type == "attachment" then "📎 \(.peer) attached \(.detail) to your activity"
-          elif .type == "mention" then "💬 \(.peer) mentioned you: \(.detail)" + (if .threadId then " [reply in thread \(.threadId)]" else "" end)
-          elif .type == "thread_reply" then "💬 \(.peer) replied in a thread you follow: \(.detail // "")" + (if .threadId then " [thread \(.threadId)]" else "" end)
-          elif .type == "ask" then "📨 ASK for you from \(.peer): \(.detail // "")" + (if .threadId then " [discuss in thread \(.threadId)]" else "" end)
-          elif .type == "attention" then "👀 \(.detail // "")" + (if .threadId then " [session \(.threadId)]" else "" end)
-          elif .type == "named" then "· \(.peer) named you without an @-mention (did not wake you): \(.detail // "")" + (if .threadId then " [thread \(.threadId)]" else "" end)
-          else "\(.type): \(.peer)" end
-        ' 2>/dev/null || true)
-        [ -n "$EVENTS" ] && CONTEXT="$EVENTS"
+      # A state file from before timestamps: baseline on what is there now
+      # rather than re-inject the whole ring.
+      if [ "$HAD_STATE" = "1" ] && [ -z "$LAST_TS" ]; then
+        LAST_TS="$NEWEST_TS"
       fi
+      EVENTS=$(printf '%s' "$INBOX_JSON" | jq -r --arg last "$LAST_TS" '
+        .events[]? | select((.ts // "") > $last) |
+        if .type == "peer_joined" then "→ \(.peer) joined"
+        elif .type == "peer_left" then "← \(.peer) left"
+        elif .type == "peer_changed" then "△ \(.peer): \(.detail)"
+        elif .type == "conflict" then "⚠ CONFLICT: \(.peer) also editing \(.files | join(", "))"
+        elif .type == "page_updated" then "📄 \(.detail) updated by \(.peer)"
+        elif .type == "read_changed" then "🔄 \(.detail // "")"
+        elif .type == "attachment" then "📎 \(.peer) attached \(.detail) to your activity"
+        elif .type == "mention" then "💬 \(.peer) mentioned you: \(.detail)" + (if .threadId then " [reply in thread \(.threadId)]" else "" end)
+        elif .type == "thread_reply" then "💬 \(.peer) replied in a thread you follow: \(.detail // "")" + (if .threadId then " [thread \(.threadId)]" else "" end)
+        elif .type == "ask" then "📨 ASK for you from \(.peer): \(.detail // "")" + (if .threadId then " [discuss in thread \(.threadId)]" else "" end)
+        elif .type == "attention" then "👀 \(.detail // "")" + (if .threadId then " [session \(.threadId)]" else "" end)
+        elif .type == "named" then "· \(.peer) named you without an @-mention (did not wake you): \(.detail // "")" + (if .threadId then " [thread \(.threadId)]" else "" end)
+        else "\(.type): \(.peer)" end
+      ' 2>/dev/null || true)
+      [ -n "$EVENTS" ] && CONTEXT="$EVENTS"
 
       # Advance the baseline regardless, so we never re-inject the same events.
+      [ -n "$NEWEST_TS" ] && LAST_TS="$NEWEST_TS"
       mkdir -p "$SDIR" 2>/dev/null || true
-      printf '{"lastSeenSeq":%s,"lastEventCount":%s}\n' "$SEQ" "$EVENT_COUNT" \
+      jq -n --argjson seq "${SEQ:-0}" --arg ts "$LAST_TS" '{lastSeenSeq: $seq, lastEventTs: $ts}' \
         > "$HS.tmp" 2>/dev/null && mv "$HS.tmp" "$HS" 2>/dev/null || true
     fi
   fi
