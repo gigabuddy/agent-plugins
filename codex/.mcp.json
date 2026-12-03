@@ -1,11 +1,8 @@
 {
   "mcpServers": {
     "gigabuddy": {
-      "command": "sh",
-      "args": [
-        "-c",
-        "command -v gigabuddy-agent >/dev/null 2>&1 && exec gigabuddy-agent || exec npx -y --@gigabuddy:registry=https://registry.npmjs.org/ @gigabuddy/agent@latest"
-      ],
+      "command": "gigabuddy-agent",
+      "args": [],
       "env": {
         "GIGABUDDY_HARNESS": "codex"
       },

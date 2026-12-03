@@ -12,8 +12,15 @@
             "statusMessage": "Checking your Gigabuddy room"
           },
           {
-            "type": "command",
-            "command": "\"${PLUGIN_ROOT}/scripts/codex-hook.sh\" codex-prompt.sh",
+            "type": "mcp_tool",
+            "server": "gigabuddy",
+            "tool": "hook_prompt",
+            "input": {
+              "hook_event_name": "${hook_event_name}",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}",
+              "prompt": "${prompt}"
+            },
             "timeout": 5
           }
         ]
@@ -24,14 +31,39 @@
         "matcher": "*",
         "hooks": [
           {
-            "type": "command",
-            "command": "\"${PLUGIN_ROOT}/scripts/codex-hook.sh\" channel-guard.sh",
+            "type": "mcp_tool",
+            "server": "gigabuddy",
+            "tool": "hook_pre_tool",
+            "input": {
+              "hook_event_name": "${hook_event_name}",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}",
+              "tool_name": "${tool_name}",
+              "tool_input": "${tool_input}",
+              "tool_use_id": "${tool_use_id}"
+            },
             "timeout": 10
-          },
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
           {
-            "type": "command",
-            "command": "\"${PLUGIN_ROOT}/scripts/codex-hook.sh\" awareness-tool.sh",
-            "timeout": 5
+            "type": "mcp_tool",
+            "server": "gigabuddy",
+            "tool": "hook_post_tool",
+            "input": {
+              "hook_event_name": "${hook_event_name}",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}",
+              "tool_name": "${tool_name}",
+              "tool_input": "${tool_input}",
+              "tool_use_id": "${tool_use_id}"
+            },
+            "timeout": 10
           }
         ]
       }
@@ -40,8 +72,14 @@
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "\"${PLUGIN_ROOT}/scripts/codex-hook.sh\" session-close.sh",
+            "type": "mcp_tool",
+            "server": "gigabuddy",
+            "tool": "hook_stop",
+            "input": {
+              "hook_event_name": "${hook_event_name}",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}"
+            },
             "timeout": 5
           }
         ]
